@@ -63,12 +63,12 @@ class StatoVeicolo private constructor(
 
     /** Riquadri scelti dall'utente, salvati tra un avvio e l'altro. */
     val parametriScelti: List<PidDef>
-        get() {
-            val salvati = prefs.getStringSet(CHIAVE_SCELTI, null) ?: DEFAULT_SCELTI
-            // ordine di visualizzazione fisso: temperature in fondo
-            return catalogo.pids.filter { it.pid in salvati && disponibile(it) }
-                .sortedBy { ORDINE.indexOf(it.pid).let { i -> if (i < 0) ORDINE.size else i } }
-        }
+        get() = disposizione.lista(Disposizione.Sezione.CRUSCOTTO)
+            .mapNotNull { id -> catalogo.pids.firstOrNull { it.pid == id } }
+            .filter { disponibile(it) }
+
+    /** Ordine, visibilita e dimensione degli indicatori in Cruscotto e GT. */
+    val disposizione = Disposizione(prefs, catalogo)
 
     fun valore(pid: String): Double? = valori[pid]
 
@@ -92,11 +92,7 @@ class StatoVeicolo private constructor(
         }
     }
 
-    fun alterna(def: PidDef) {
-        val attuali = (prefs.getStringSet(CHIAVE_SCELTI, null) ?: DEFAULT_SCELTI).toMutableSet()
-        if (!attuali.remove(def.pid)) attuali.add(def.pid)
-        prefs.edit().putStringSet(CHIAVE_SCELTI, attuali).apply()
-    }
+    fun alterna(def: PidDef) = disposizione.alterna(Disposizione.Sezione.CRUSCOTTO, def.pid)
 
     /**
      * Un giro di lettura. Chiamato da un loop periodico, non qui.
@@ -132,7 +128,7 @@ class StatoVeicolo private constructor(
         val gtAttivo = System.currentTimeMillis() - gtVisto < 15_000
         val scelti = parametriScelti.toMutableList()
         // la scheda GT legge i suoi dati solo mentre e aperta (ogni PID costa tempo sul bus)
-        if (gtAttivo) GT_PIDS.forEach { p ->
+        if (gtAttivo) disposizione.lista(Disposizione.Sezione.GT).forEach { p ->
             catalogo.pids.firstOrNull { it.pid == p }?.let { d ->
                 if (disponibile(d) && scelti.none { it.pid == p }) scelti += d
             }
@@ -220,10 +216,9 @@ class StatoVeicolo private constructor(
             "04" to "PICCO_CARICO", "DECEL" to "PICCO_DECEL",
         )
         // v2: nuovi default (carburante, velocita, spinta, olio); le scelte vecchie si azzerano
-        private const val CHIAVE_SCELTI = "parametri_scelti_v2"
-        private val DEFAULT_SCELTI = setOf("0C", "0D", "BOOST", "BENZINA", "04", "42", "05", "68")
+        val DEFAULT_SCELTI = setOf("0C", "0D", "BOOST", "BENZINA", "04", "42", "05", "68")
         /** Ordine sul cruscotto: dati di guida prima, temperature per ultime. */
-        private val ORDINE = listOf(
+        val ORDINE_CRUSCOTTO = listOf(
             "0C", "0D", "BOOST", "BENZINA", "49", "0B", "04", "11", "2F", "42", "10", "0E", "44", "06", "07",
             "78", "3C", "05", "5C", "68", "0F", "46", "7C", "33",
         )

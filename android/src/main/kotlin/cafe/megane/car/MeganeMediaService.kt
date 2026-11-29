@@ -30,15 +30,31 @@ class MeganeMediaService : MediaBrowserService() {
     // (senza, compare un quadratino segnaposto finche non sono disegnate)
     private val esecutore = java.util.concurrent.Executors.newSingleThreadExecutor()
 
-    private fun daPreparare(st: StatoVeicolo?): List<android.net.Uri> {
+    /** Un riquadro sul display: uno o piu indicatori, secondo la dimensione scelta per la sezione. */
+    private class Tessera(val id: String, val titolo: String, val sotto: String, val uri: android.net.Uri)
+
+    private fun tessere(st: StatoVeicolo?, sez: Disposizione.Sezione): List<Tessera> {
         if (st == null) return emptyList()
-        val pid = (st.parametriScelti.map { it.pid } + StatoVeicolo.GT_PIDS + StatoVeicolo.GT_CALCOLATI).distinct()
-        val tessere = pid.mapNotNull { id ->
-            val def = st.catalogo.pids.firstOrNull { it.pid == id } ?: return@mapNotNull null
-            if (!st.disponibile(def)) return@mapNotNull null
-            GaugeProvider.uriParametro(id, st.valore(id), st.picco(id), st.massimo(id))
+        val defs = st.disposizione.lista(sez)
+            .mapNotNull { id -> st.catalogo.pids.firstOrNull { it.pid == id } }
+            .filter { st.disponibile(it) }        // l'auto non lo espone: niente riquadro vuoto
+        val n = st.disposizione.dimensione(sez)
+        if (n <= 1) return defs.map { def ->
+            val v = st.valore(def.pid)
+            Tessera(def.pid, def.traduzione, sottotitolo(st, def.pid, v, def.unita),
+                GaugeProvider.uriParametro(def.pid, v, st.picco(def.pid), st.massimo(def.pid)))
         }
-        return if (PistaStato.gpsAttivo) tessere + GaugeProvider.uriCircuito() else tessere
+        return defs.chunked(n).mapIndexed { i, gruppo ->
+            Tessera("grp_${sez.chiave}_$i",
+                gruppo.joinToString(" · ") { GaugeProvider.etichetta(it.pid, it.traduzione) },
+                gruppo.joinToString("  ·  ") { d -> st.valore(d.pid)?.let { GaugeProvider.formatta(it, d.unita) } ?: "--" },
+                GaugeProvider.uriGruppo(gruppo.map { d -> GaugeProvider.Companion.Voce(d.pid, st.valore(d.pid), st.picco(d.pid), st.massimo(d.pid)) }))
+        }
+    }
+
+    private fun daPreparare(st: StatoVeicolo?): List<android.net.Uri> {
+        val t = Disposizione.Sezione.values().flatMap { tessere(st, it) }.map { it.uri }
+        return if (PistaStato.gpsAttivo) t + GaugeProvider.uriCircuito() else t
     }
 
     private val giro: Runnable = object : Runnable {
@@ -89,6 +105,14 @@ class MeganeMediaService : MediaBrowserService() {
                         }
                         P_AZZERA -> { PistaStato.sessione.azzera(); PistaStato.avviso("Sessione azzerata"); scelto = P_MAPPA }
                         M_ECU, M_CAN -> avviaManutenzione(mediaId)
+                        "m_dim_cr", "m_dim_gt" -> {
+                            val st0 = StatoApp.stato(applicationContext)
+                            Disposizione.Sezione.values().firstOrNull { "m_dim_${it.chiave}" == mediaId }
+                                ?.let { st0?.disposizione?.ciclaDimensione(it) }
+                            messaggioManut = "Dimensione cambiata: si vede al prossimo aggiornamento"
+                            scelto = M_CAN   // la riga d'informazione in "in riproduzione"
+                            notifyChildrenChanged(CRUSCOTTO); notifyChildrenChanged(GT); notifyChildrenChanged(MANUT)
+                        }
                     }
                     aggiornaGrande()
                 }
@@ -123,35 +147,40 @@ class MeganeMediaService : MediaBrowserService() {
         when (parentId) {
             // le cartelle in cima diventano schede su R-Link2
             RADICE -> {
-                // lo stato sta accanto alla scheda: 🟢 motore acceso, 🟡 quadro, ⚪ spento
-                val pallino = when { st?.motoreAcceso == true -> "🟢"; st?.quadroAcceso == true -> "🟡"; else -> "⚪" }
+                // la luce accanto a Cruscotto: 🔴 un indicatore e nella fascia rossa, 🟢 motore acceso,
+                // 🟡 quadro acceso a motore fermo, ⚪ spento o non collegato
+                val allarme = st != null && st.quadroAcceso && st.parametriScelti.any { d ->
+                    st.valore(d.pid)?.let { d.coloreFascia(it) == "rosso" } == true }
+                val pallino = when {
+                    allarme -> "🔴"
+                    st?.motoreAcceso == true -> "🟢"
+                    st?.quadroAcceso == true -> "🟡"
+                    else -> "⚪"
+                }
                 out += cartella(CRUSCOTTO, "$pallino Cruscotto", griglia = true)
                 out += cartella(GT, "GT", griglia = true)
                 out += cartella(MANUT, "Manutenzione", griglia = false)
             }
             GT -> {
                 st?.gtRichiesto()
+                tessere(st, Disposizione.Sezione.GT).forEach { out += voce(it.id, it.titolo, it.sotto, it.uri) }
+                // la modalita pista in fondo: cosi i riquadri formano una griglia uniforme come nel Cruscotto
                 out += cartella(PISTA_MOD, "Modalita pista (circuito e cronometro)", griglia = false)
-                (StatoVeicolo.GT_PIDS + StatoVeicolo.GT_CALCOLATI).forEach { pid ->
-                    val def = st?.catalogo?.pids?.firstOrNull { it.pid == pid } ?: return@forEach
-                    if (!st.disponibile(def)) return@forEach      // l'auto non lo espone: niente riquadro vuoto
-                    val v = st.valore(pid)
-                    out += voce(pid, def.traduzione, sottotitolo(st, pid, v, def.unita),
-                        GaugeProvider.uriParametro(pid, v, st.picco(pid), st.massimo(pid)))
-                }
             }
             CRUSCOTTO -> {
-                // niente riquadro di stato: lo stato e il pallino sulla scheda.
-                // Il testo di collegamento/errore resta nell'app sul telefono.
-                st?.parametriScelti?.forEach { def ->
-                    val v = st.valore(def.pid)
-                    out += voce(def.pid, def.traduzione, sottotitolo(st, def.pid, v, def.unita),
-                        GaugeProvider.uriParametro(def.pid, v, st.picco(def.pid), st.massimo(def.pid)))
-                }
+                // niente riquadro di stato: lo stato e la luce sulla scheda.
+                // Il testo di collegamento/errore sta in Manutenzione.
+                tessere(st, Disposizione.Sezione.CRUSCOTTO).forEach { out += voce(it.id, it.titolo, it.sotto, it.uri) }
             }
             // una sola scheda in alto per tutto cio che e diagnosi e ricerca: cosi il cruscotto si legge tutto
             MANUT -> {
                 out += voce("m_stato", "Collegamento", Connessione.testo)
+                // dimensione degli indicatori: tocca per cambiare (l'ordine si cambia dall'app sul telefono)
+                Disposizione.Sezione.values().forEach { sez ->
+                    out += voce("m_dim_${sez.chiave}", "Indicatori ${sez.titolo}: " +
+                        Disposizione.nomeDimensione(st?.disposizione?.dimensione(sez) ?: sez.dimDefault),
+                        "Tocca per cambiare: grandi, piccoli, minimi. L'ordine: app Megane sul telefono")
+                }
                 out += cartella(CODICI, "Codici guasto del motore", griglia = false)
                 out += cartella(ECU, "Altre centraline (identificazione e guasti)", griglia = false)
                 out += voce(M_ECU, "Leggi le altre centraline ora",

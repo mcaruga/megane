@@ -43,8 +43,8 @@ class GaugeProvider : ContentProvider() {
     @Synchronized
     internal fun file(ctx: android.content.Context, uri: Uri): File? {
         val dir = File(ctx.cacheDir, "gauge").apply { mkdirs() }
-        val nome = (uri.path.orEmpty() + "_" + uri.query.orEmpty())
-            .filter { it.isLetterOrDigit() || it == '-' || it == '_' } + ".png"
+        val nome = uri.path.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' } +
+            "_" + uri.query.orEmpty().hashCode().toUInt().toString(16) + ".png"
         val file = File(dir, nome)
         if (!file.exists()) {
             val bmp = disegna(ctx, uri) ?: return null
@@ -68,6 +68,7 @@ class GaugeProvider : ContentProvider() {
                 quadrante(v, def.min, massimo, def.unita, v?.let { def.fuoriRange(it) } ?: false,
                     v?.let { def.coloreFascia(it) }, picco)
             }
+            "m" -> gruppo(ctx, uri)
             "s" -> stato(uri.getQueryParameter("k")?.toIntOrNull() ?: 0)
             "c" -> circuito()
             else -> null
@@ -98,9 +99,23 @@ class GaugeProvider : ContentProvider() {
 
     private fun quadrante(v: Double?, min: Double, max: Double, unita: String, allarme: Boolean, fascia: String? = null, picco: Double? = null): Bitmap {
         val (b, c) = nuova()
-        val m = 44f
-        val r = RectF(m, m, DIM - m, DIM - m)
-        val sp = 30f
+        dial(c, RectF(0f, 0f, DIM.toFloat(), DIM.toFloat()), v, min, max, unita, allarme, fascia, picco, null, 1f)
+        return b
+    }
+
+    /**
+     * Un quadrante dentro il rettangolo `box`. Con `etichetta` (cella di un riquadro multiplo) il disegno
+     * e piu compatto: sotto il numero c'e il nome breve al posto dell'unita.
+     */
+    private fun dial(
+        c: Canvas, box: RectF, v: Double?, min: Double, max: Double, unita: String,
+        allarme: Boolean, fascia: String?, picco: Double?, etichetta: String?, mult: Float,
+    ) {
+        val s = box.width() / DIM
+        val piccolo = etichetta != null
+        val m = (if (piccolo) 24f else 44f) * s
+        val sp = (if (piccolo) 38f else 30f) * s
+        val r = RectF(box.left + m, box.top + m, box.right - m, box.bottom - m)
         // arco da 135 gradi, 270 di giro, come un contagiri
         c.drawArc(r, 135f, 270f, false, vernice(TRACCIA, sp, Paint.Style.STROKE))
         // colore a fasce dal catalogo (verde, giallo, arancione, rosso, azzurro); senza fasce: verde o rosso
@@ -120,16 +135,43 @@ class GaugeProvider : ContentProvider() {
         if (picco != null && max > min && picco > min) {
             val f = ((picco - min) / (max - min)).coerceIn(0.0, 1.0)
             val ang = Math.toRadians(135.0 + f * 270.0)
-            val cx0 = DIM / 2f; val raggio = (DIM - 2 * m) / 2f
-            val dentro = raggio - sp / 2f - 6f; val fuori = raggio + sp / 2f + 6f
-            fun px(rr: Float) = cx0 + rr * Math.cos(ang).toFloat()
-            fun py(rr: Float) = cx0 + rr * Math.sin(ang).toFloat()
-            c.drawLine(px(dentro), py(dentro), px(fuori), py(fuori), vernice(ROSSO, 9f, Paint.Style.STROKE))
+            val raggio = r.width() / 2f
+            val dentro = raggio - sp / 2f - 6f * s; val fuori = raggio + sp / 2f + 6f * s
+            fun px(rr: Float) = box.centerX() + rr * Math.cos(ang).toFloat()
+            fun py(rr: Float) = box.centerY() + rr * Math.sin(ang).toFloat()
+            c.drawLine(px(dentro), py(dentro), px(fuori), py(fuori), vernice(ROSSO, maxOf(9f * s, 5f), Paint.Style.STROKE))
         }
-        val cx = DIM / 2f
+        val cx = box.centerX(); val cy = box.centerY()
         val valore = v?.let { formatta(it, unita, soloNumero = true) } ?: "--"
-        testo(c, valore, cx, DIM / 2f + 28f, if (valore.length > 4) 70f else 88f, if (rosso) ROSSO else Color.WHITE, true)
-        testo(c, unita, cx, DIM / 2f + 90f, 44f, GRIGIO, false)
+        val dim = (if (valore.length > 4) 70f else 88f) * s * mult
+        testo(c, valore, cx, cy + 28f * s * mult, dim, if (rosso) ROSSO else Color.WHITE, true)
+        if (piccolo) testo(c, etichetta!!, cx, cy + 80f * s * mult + 8f * s, 44f * s * mult, GRIGIO, false)
+        else testo(c, unita, cx, cy + 90f * s, 44f * s, GRIGIO, false)
+    }
+
+    /**
+     * Riquadro con piu indicatori (2x2, 3x3...): e il modo di averli piu piccoli, perche la grandezza
+     * del riquadro la decide Android Auto. I parametri: i=ID.ID..., v0, v1... valori, p0.. picchi, m0.. massimi.
+     */
+    private fun gruppo(ctx: android.content.Context, uri: Uri): Bitmap? {
+        val ids = uri.getQueryParameter("i")?.split(".")?.filter { it.isNotEmpty() } ?: return null
+        val catalogo = StatoApp.stato(ctx)?.catalogo ?: return null
+        val (b, c) = nuova()
+        val colonne = if (ids.size <= 4) 2 else 3
+        val righe = (ids.size + colonne - 1) / colonne
+        val cella = DIM.toFloat() / colonne
+        val y0 = (DIM - righe * cella) / 2f
+        val mult = if (colonne == 2) 1.1f else 1.35f
+        ids.forEachIndexed { k, pid ->
+            val def = catalogo.pids.firstOrNull { it.pid == pid } ?: return@forEachIndexed
+            val v = uri.getQueryParameter("v$k")?.toDoubleOrNull()?.div(100.0)
+            val picco = uri.getQueryParameter("p$k")?.toDoubleOrNull()?.div(100.0)
+            val massimo = uri.getQueryParameter("m$k")?.toDoubleOrNull()?.div(100.0) ?: def.max
+            val x = (k % colonne) * cella; val y = y0 + (k / colonne) * cella
+            dial(c, RectF(x, y, x + cella, y + cella), v, def.min, massimo, def.unita,
+                v?.let { def.fuoriRange(it) } ?: false, v?.let { def.coloreFascia(it) }, picco,
+                etichetta(pid, def.traduzione), mult)
+        }
         return b
     }
 
@@ -262,6 +304,29 @@ class GaugeProvider : ContentProvider() {
             Uri.parse("content://$AUTORITA/g/$pid?v=${codifica(pid, valore)}" +
                 (picco?.let { "&p=${codifica(pid, it)}" } ?: "") +
                 (massimo?.let { "&mx=${Math.round(it * 100)}" } ?: ""))
+
+        /** Nome breve per i riquadri con piu indicatori. */
+        fun etichetta(pid: String, traduzione: String) = when (pid) {
+            "0C" -> "GIRI"; "0D" -> "KM/H"; "BOOST" -> "TURBO"; "BENZINA" -> "BENZ."; "04" -> "CARICO"
+            "42" -> "BATT."; "05" -> "ACQUA"; "68", "0F" -> "ARIA"; "5C" -> "OLIO"; "49" -> "PEDALE"
+            "11" -> "FARF."; "10" -> "MAF"; "DECEL" -> "FRENO"; "0E" -> "ANTIC."; "78" -> "SCARICO"
+            "3C" -> "CAT."; "44" -> "LAMBDA"; "46" -> "ESTERNA"; "CONS" -> "L/100"; "0B" -> "MAP"
+            "33" -> "BARO"; "06" -> "TRIM C"; "07" -> "TRIM L"; "2F" -> "SERB."
+            else -> traduzione.take(7).uppercase()
+        }
+
+        class Voce(val pid: String, val valore: Double?, val picco: Double?, val massimo: Double?)
+
+        /** Indirizzo di un riquadro con piu indicatori. */
+        fun uriGruppo(voci: List<Voce>): Uri {
+            val q = StringBuilder("i=" + voci.joinToString(".") { it.pid })
+            voci.forEachIndexed { k, v ->
+                q.append("&v$k=").append(codifica(v.pid, v.valore))
+                v.picco?.let { q.append("&p$k=").append(codifica(v.pid, it)) }
+                v.massimo?.let { q.append("&m$k=").append(Math.round(it * 100)) }
+            }
+            return Uri.parse("content://$AUTORITA/m?$q")
+        }
 
         /** Disegna l'immagine in anticipo, cosi quando Android Auto la chiede e gia pronta. */
         fun prepara(ctx: android.content.Context, uri: Uri) { runCatching { GaugeProvider().file(ctx, uri) } }

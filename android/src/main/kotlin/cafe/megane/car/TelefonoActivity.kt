@@ -35,6 +35,7 @@ class TelefonoActivity : ComponentActivity() {
     private lateinit var registra: Button
     private lateinit var serbTxt: TextView
     private lateinit var ecuTxt: TextView
+    private lateinit var indicatori: LinearLayout
     private lateinit var ecuBtn: Button
     private var registrando = false
     private val ui = Handler(Looper.getMainLooper())
@@ -83,6 +84,7 @@ class TelefonoActivity : ComponentActivity() {
             text = "Registra bus CAN 60 s (cerca pressione gomme, benzina)"
             setOnClickListener { registraCan() }
         }
+        indicatori = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 0, 24, 0) }
         // ---- altre centraline: SOLA LETTURA (identificazione e codici guasto) ----
         ecuBtn = Button(this).apply {
             isAllCaps = false
@@ -180,6 +182,7 @@ class TelefonoActivity : ComponentActivity() {
             addView(posizione)
             addView(registra)
             addView(canCondividi)
+            addView(indicatori)
             addView(ecuBtn)
             addView(ecuTxt)
             addView(ecuCondividi)
@@ -224,7 +227,7 @@ class TelefonoActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); mostra(); ui.post(aggiornaStato) }
+    override fun onResume() { super.onResume(); mostra(); ricostruisciIndicatori(); ui.post(aggiornaStato) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(aggiornaStato) }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -339,6 +342,51 @@ class TelefonoActivity : ComponentActivity() {
             ScansioneEcu.inCorso -> ""
             r == null -> "Nessuna lettura. A macchina ferma e quadro acceso tocca il pulsante qui sopra."
             else -> ScansioneEcu.testo(r)
+        }
+    }
+
+    /**
+     * Indicatori di Cruscotto e GT: quali si vedono, in che ordine, e quanti per riquadro
+     * (1 = grandi, 4 = piccoli, 9 = minimi). Le scelte restano salvate.
+     */
+    private fun ricostruisciIndicatori() {
+        if (!::indicatori.isInitialized) return
+        indicatori.removeAllViews()
+        val st = StatoApp.stato(this) ?: return
+        Disposizione.Sezione.values().forEach { sez ->
+            indicatori.addView(TextView(this).apply {
+                setPadding(8, 24, 8, 0); textSize = 16f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                text = "INDICATORI ${sez.titolo.uppercase()}"
+            })
+            indicatori.addView(Button(this).apply {
+                isAllCaps = false
+                text = "Dimensione: " + Disposizione.nomeDimensione(st.disposizione.dimensione(sez)) + "  (tocca per cambiare)"
+                setOnClickListener { st.disposizione.ciclaDimensione(sez); ricostruisciIndicatori() }
+            })
+            val vis = st.disposizione.visibili(sez)
+            // solo quelli che l'auto sa dare: gli altri non servono
+            val mostrati = st.disposizione.ordine(sez).filter { pid ->
+                st.catalogo.pids.firstOrNull { it.pid == pid }?.let { st.disponibile(it) } == true }
+            mostrati.forEach { pid ->
+                val def = st.catalogo.pids.first { it.pid == pid }
+                indicatori.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(android.widget.CheckBox(context).apply {
+                        text = def.traduzione; isChecked = pid in vis
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        setOnClickListener { st.disposizione.alterna(sez, pid) }
+                    })
+                    addView(Button(context).apply {
+                        text = "▲"
+                        setOnClickListener { st.disposizione.sposta(sez, pid, -1, mostrati); ricostruisciIndicatori() }
+                    })
+                    addView(Button(context).apply {
+                        text = "▼"
+                        setOnClickListener { st.disposizione.sposta(sez, pid, +1, mostrati); ricostruisciIndicatori() }
+                    })
+                })
+            }
         }
     }
 
