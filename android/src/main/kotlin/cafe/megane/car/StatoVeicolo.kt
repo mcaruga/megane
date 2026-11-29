@@ -201,7 +201,7 @@ class StatoVeicolo private constructor(
 
     /**
      * Luce rossa della scheda Cruscotto: SOLO guasto grave, mai per guida sportiva (giri, velocita, carico, turbo).
-     * Gravi: acqua motore a 115 C o piu; tensione batteria fuori 11,8-15,0 V per piu di 10 secondi a motore acceso.
+     * Gravi: acqua motore a 115 C o piu; tensione batteria fuori 11,5-15,0 V per piu di 10 secondi a motore acceso.
      */
     @Volatile var graveMotivo: String? = null; private set
     private var tensioneFuoriDal = 0L
@@ -210,7 +210,7 @@ class StatoVeicolo private constructor(
         val ora = System.currentTimeMillis()
         val acqua = valori["05"]
         val volt = valori["42"]
-        if (motoreAcceso && volt != null && (volt < 11.8 || volt > 15.0)) {
+        if (motoreAcceso && volt != null && (volt < 11.5 || volt > 15.0)) {
             if (tensioneFuoriDal == 0L) tensioneFuoriDal = ora
         } else tensioneFuoriDal = 0L
         graveMotivo = when {
