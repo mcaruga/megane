@@ -147,10 +147,9 @@ class MeganeMediaService : MediaBrowserService() {
         when (parentId) {
             // le cartelle in cima diventano schede su R-Link2
             RADICE -> {
-                // la luce accanto a Cruscotto: 🔴 un indicatore e nella fascia rossa, 🟢 motore acceso,
-                // 🟡 quadro acceso a motore fermo, ⚪ spento o non collegato
-                val allarme = st != null && st.quadroAcceso && st.parametriScelti.any { d ->
-                    st.valore(d.pid)?.let { d.coloreFascia(it) == "rosso" } == true }
+                // la luce accanto a Cruscotto: 🔴 SOLO guasto grave (acqua troppo calda, batteria/alternatore),
+                // mai per guida sportiva; 🟢 motore acceso, 🟡 quadro acceso a motore fermo, ⚪ spento o non collegato
+                val allarme = st?.graveMotivo != null
                 val pallino = when {
                     allarme -> "🔴"
                     st?.motoreAcceso == true -> "🟢"
@@ -174,6 +173,7 @@ class MeganeMediaService : MediaBrowserService() {
             }
             // una sola scheda in alto per tutto cio che e diagnosi e ricerca: cosi il cruscotto si legge tutto
             MANUT -> {
+                st?.graveMotivo?.let { out += voce("m_grave", "🔴 ATTENZIONE: $it", "Guasto grave: fermati appena e in sicurezza e fai controllare") }
                 out += voce("m_stato", "Collegamento", Connessione.testo)
                 // dimensione degli indicatori: tocca per cambiare (l'ordine si cambia dall'app sul telefono)
                 Disposizione.Sezione.values().forEach { sez ->

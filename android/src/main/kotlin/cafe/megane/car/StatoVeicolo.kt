@@ -139,6 +139,9 @@ class StatoVeicolo private constructor(
             catalogo.pids.filter { it.pid == "0B" || it.pid == "33" }
                 .forEach { if (daLeggere.none { d -> d.pid == it.pid }) daLeggere += it }
         }
+        // l'allarme di guasto grave guarda acqua e tensione batteria anche se nascoste
+        catalogo.pids.filter { it.pid == "05" || it.pid == "42" }
+            .forEach { if (daLeggere.none { d -> d.pid == it.pid }) daLeggere += it }
         // la stima benzina vive di flusso carburante: 5E se l'auto lo da, altrimenti aria aspirata (MAF)
         if (scelti.any { it.pid == "BENZINA" }) {
             val sup = supportati
@@ -153,6 +156,8 @@ class StatoVeicolo private constructor(
         }
         val map = valori["0B"]; val baro = valori["33"]
         if (map != null && baro != null) valori[DERIVATO_BOOST] = PidDecoder.boostBar(map, baro)
+
+        valutaGuastoGrave()
 
         // livello benzina: integra il flusso dall'ultimo giro (salta se il buco e lungo: connessione persa)
         val oraS = System.currentTimeMillis()
@@ -194,6 +199,28 @@ class StatoVeicolo private constructor(
     @Volatile private var gtVisto = 0L
     fun gtRichiesto() { gtVisto = System.currentTimeMillis() }
 
+    /**
+     * Luce rossa della scheda Cruscotto: SOLO guasto grave, mai per guida sportiva (giri, velocita, carico, turbo).
+     * Gravi: acqua motore a 115 C o piu; tensione batteria fuori 11,8-15,0 V per piu di 10 secondi a motore acceso.
+     */
+    @Volatile var graveMotivo: String? = null; private set
+    private var tensioneFuoriDal = 0L
+
+    private fun valutaGuastoGrave() {
+        val ora = System.currentTimeMillis()
+        val acqua = valori["05"]
+        val volt = valori["42"]
+        if (motoreAcceso && volt != null && (volt < 11.8 || volt > 15.0)) {
+            if (tensioneFuoriDal == 0L) tensioneFuoriDal = ora
+        } else tensioneFuoriDal = 0L
+        graveMotivo = when {
+            acqua != null && acqua >= 115.0 -> "Acqua motore troppo calda: %.0f C".format(acqua)
+            tensioneFuoriDal != 0L && ora - tensioneFuoriDal >= 10_000 ->
+                "Tensione batteria anomala: %.1f V (batteria o alternatore)".format(volt)
+            else -> null
+        }
+    }
+
     /** Ultima lettura mancata ma non ancora la terza: quadro ancora considerato acceso. */
     fun inAttesa() = mancate in 1..2
 
@@ -202,6 +229,7 @@ class StatoVeicolo private constructor(
         supportati = null; tentativiScan = 0; campVel.clear()
         if (serbUltimo != 0L) salvaSerbatoio()
         serbUltimo = 0L
+        graveMotivo = null; tensioneFuoriDal = 0L
         valori.clear()
     }
 
