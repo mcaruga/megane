@@ -70,7 +70,8 @@ class StatoVeicolo private constructor(
     /** Ordine, visibilita e dimensione degli indicatori in Cruscotto e GT. */
     val disposizione = Disposizione(prefs, catalogo)
 
-    fun valore(pid: String): Double? = valori[pid]
+    // benzina: stima salvata, resta visibile anche a quadro spento / dopo riavvio
+    fun valore(pid: String): Double? = if (pid == "BENZINA") serbatoio.litri else valori[pid]
 
     /** Picco raggiunto da questo parametro (lancetta rossa), se ne ha uno. */
     fun picco(pid: String): Double? = PICCO_DI[pid]?.let { valori[it] }
@@ -87,7 +88,7 @@ class StatoVeicolo private constructor(
             "BOOST" -> "0B" in s && "33" in s
             "CONS" -> "10" in s && "0D" in s
             "DECEL" -> "0D" in s
-            "BENZINA" -> "10" in s || "5E" in s
+            "BENZINA" -> serbatoio.litri != null || "10" in s || "5E" in s
             else -> def.mode == "calc" || def.pid in s
         }
     }
