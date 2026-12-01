@@ -14,7 +14,7 @@ class Disposizione(
 ) {
     enum class Sezione(val chiave: String, val titolo: String, val dimDefault: Int) {
         CRUSCOTTO("cr", "Cruscotto", 1),
-        GT("gt", "GT", 4),
+        GT("gt", "GT", 1),
     }
 
     private val tuttiPid: List<String>
@@ -69,7 +69,7 @@ class Disposizione(
     }
 
     companion object {
-        val DIMENSIONI = listOf(1, 4, 9)
+        val DIMENSIONI = listOf(1)   // piccoli/minimi tolti: illeggibili in auto
 
         fun nomeDimensione(n: Int) = when (n) {
             1 -> "grandi (1 per riquadro)"

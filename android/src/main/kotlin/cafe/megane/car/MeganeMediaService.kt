@@ -186,12 +186,6 @@ class MeganeMediaService : MediaBrowserService() {
             MANUT -> {
                 st?.graveMotivo?.let { out += voce("m_grave", "🔴 ATTENZIONE: $it", "Guasto grave: fermati appena e in sicurezza e fai controllare") }
                 out += voce("m_stato", "Collegamento", Connessione.testo)
-                // dimensione degli indicatori: tocca per cambiare (l'ordine si cambia dall'app sul telefono)
-                Disposizione.Sezione.values().forEach { sez ->
-                    out += voce("m_dim_${sez.chiave}", "Indicatori ${sez.titolo}: " +
-                        Disposizione.nomeDimensione(st?.disposizione?.dimensione(sez) ?: sez.dimDefault),
-                        "Tocca per cambiare: grandi, piccoli, minimi. L'ordine: app Megane sul telefono")
-                }
                 out += voce("m_pieno", "Benzina: serbatoio pieno",
                     "Imposta ${st?.serbatoio?.capacita?.toInt() ?: 47} L. Ora: " + (st?.serbatoio?.litri?.let { "%.1f L".format(it) } ?: "non impostata"))
                 out += voce("m_benz_meno", "Benzina: togli 5 L", "Per correggere la stima")

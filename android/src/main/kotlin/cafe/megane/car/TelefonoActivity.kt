@@ -361,11 +361,6 @@ class TelefonoActivity : ComponentActivity() {
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 text = "INDICATORI ${sez.titolo.uppercase()}"
             })
-            indicatori.addView(Button(this).apply {
-                isAllCaps = false
-                text = "Dimensione: " + Disposizione.nomeDimensione(st.disposizione.dimensione(sez)) + "  (tocca per cambiare)"
-                setOnClickListener { st.disposizione.ciclaDimensione(sez); ricostruisciIndicatori() }
-            })
             val vis = st.disposizione.visibili(sez)
             // solo quelli che l'auto sa dare: gli altri non servono
             val mostrati = st.disposizione.ordine(sez).filter { pid ->
