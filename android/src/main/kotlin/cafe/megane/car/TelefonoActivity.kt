@@ -135,10 +135,12 @@ class TelefonoActivity : ComponentActivity() {
             ?.takeIf { it > 0 }
             .also { if (it == null) android.widget.Toast.makeText(this, "Scrivi i litri", android.widget.Toast.LENGTH_SHORT).show() }
         fun serb(azione: (StatoVeicolo, Double) -> Unit) {
-            val st = StatoApp.stato(this) ?: return
+            val st = StatoApp.stato(this)
+            if (st == null) { android.widget.Toast.makeText(this, "App non pronta: riprova", android.widget.Toast.LENGTH_LONG).show(); return }
             val l = litriInseriti() ?: return
             azione(st, l); st.salvaSerbatoio(); serbIn.text.clear()
             serbTxt.text = testoSerbatoio()
+            android.widget.Toast.makeText(this, "Fatto: " + testoSerbatoio().take(60), android.widget.Toast.LENGTH_LONG).show()
         }
         val serbBottoni = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

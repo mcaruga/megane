@@ -105,6 +105,17 @@ class MeganeMediaService : MediaBrowserService() {
                         }
                         P_AZZERA -> { PistaStato.sessione.azzera(); PistaStato.avviso("Sessione azzerata"); scelto = P_MAPPA }
                         M_ECU, M_CAN -> avviaManutenzione(mediaId)
+                        "m_pieno", "m_benz_meno", "m_benz_piu", "m_picchi" -> {
+                            val st0 = StatoApp.stato(applicationContext)
+                            messaggioManut = if (st0 == null) "App non pronta" else when (mediaId) {
+                                "m_pieno" -> { st0.serbatoio.imposta(st0.serbatoio.capacita); st0.salvaSerbatoio(); "Benzina: serbatoio pieno" }
+                                "m_benz_piu" -> { st0.serbatoio.aggiunti(5.0); st0.salvaSerbatoio(); "Benzina: +5 L" }
+                                "m_benz_meno" -> { st0.serbatoio.imposta((st0.serbatoio.litri ?: 0.0) - 5.0); st0.salvaSerbatoio(); "Benzina: -5 L" }
+                                else -> { st0.azzeraPicchi(); "Picchi azzerati" }
+                            }
+                            scelto = M_CAN
+                            notifyChildrenChanged(CRUSCOTTO); notifyChildrenChanged(GT); notifyChildrenChanged(MANUT)
+                        }
                         "m_dim_cr", "m_dim_gt" -> {
                             val st0 = StatoApp.stato(applicationContext)
                             Disposizione.Sezione.values().firstOrNull { "m_dim_${it.chiave}" == mediaId }
@@ -181,6 +192,11 @@ class MeganeMediaService : MediaBrowserService() {
                         Disposizione.nomeDimensione(st?.disposizione?.dimensione(sez) ?: sez.dimDefault),
                         "Tocca per cambiare: grandi, piccoli, minimi. L'ordine: app Megane sul telefono")
                 }
+                out += voce("m_pieno", "Benzina: serbatoio pieno",
+                    "Imposta ${st?.serbatoio?.capacita?.toInt() ?: 47} L. Ora: " + (st?.serbatoio?.litri?.let { "%.1f L".format(it) } ?: "non impostata"))
+                out += voce("m_benz_meno", "Benzina: togli 5 L", "Per correggere la stima")
+                out += voce("m_benz_piu", "Benzina: aggiungi 5 L", "Per correggere la stima. Litri esatti: app Megane sul telefono")
+                out += voce("m_picchi", "Azzera i picchi (lancette rosse)", "Giri, velocita, turbo, carico, frenata")
                 out += cartella(CODICI, "Codici guasto del motore", griglia = false)
                 out += cartella(ECU, "Altre centraline (identificazione e guasti)", griglia = false)
                 out += voce(M_ECU, "Leggi le altre centraline ora",

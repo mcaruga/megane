@@ -191,6 +191,9 @@ class StatoVeicolo private constructor(
         if (ora - ultimiDtc > 30_000) { dtc = adattatore.readDtc(); ultimiDtc = ora }
     }
 
+    /** Azzera le lancette rosse dei picchi. */
+    fun azzeraPicchi() { PICCO_DI.values.forEach { valori.remove(it) } }
+
     /** Valore massimo visto da quando e acceso il quadro. */
     private fun picco(chiave: String, v: Double?) {
         if (v != null && v > (valori[chiave] ?: Double.NEGATIVE_INFINITY)) valori[chiave] = v
