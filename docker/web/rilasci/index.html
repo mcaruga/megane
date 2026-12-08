@@ -73,12 +73,35 @@
   #msg { min-height: 1.4em; font-weight: 600; }
   #msg.err { color: var(--warn); } #msg.ok { color: var(--ok); }
   .mono { font-family: ui-monospace, Menlo, monospace; font-size: .85em; }
+  .utente {
+    width: 40px; height: 40px; border-radius: 50%; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .utente svg { width: 22px; height: 22px; }
+  dialog {
+    background: var(--card); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; width: min(420px, calc(100vw - 32px));
+  }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog h2 { margin: 0 0 4px; font-size: 1.15rem; }
+  dialog h3 { margin: 18px 0 8px; font-size: .95rem; }
+  dialog label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); margin: 8px 0; }
+  dialog input { width: 100%; }
+  .seg { display: flex; gap: 6px; }
+  .seg .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .chiudi { position: absolute; top: 12px; right: 12px; }
+  #pMsg { min-height: 1.4em; font-weight: 600; margin: 6px 0 0; }
+  #pMsg.err { color: var(--warn); } #pMsg.ok { color: var(--ok); }
   pre.log { max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <button class="btn right" id="tema" aria-label="Cambia tema">◐</button>
+  <button class="btn right utente" id="utente" aria-label="Utente e impostazioni" title="Utente e impostazioni">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>
+    </svg>
+  </button>
   <h1>Gestionale rilasci</h1>
   <p class="sub">Megane Diag &middot; <a href="../">torna al sito</a></p>
 
@@ -131,19 +154,30 @@
     </div>
   </div>
 
-  <div class="card">
-    <h2>Password di questo gestionale</h2>
-    <p>Utente <code>admin</code>. Vale per questa pagina e per l'archivio delle versioni precedenti;
-       l'ultima versione resta scaricabile da tutti.</p>
-    <div class="row">
-      <label>Password attuale<input type="password" id="pOld" autocomplete="current-password"></label>
-      <label>Nuova (min 10)<input type="password" id="pNew" autocomplete="new-password"></label>
-      <label>Ripeti<input type="password" id="pNew2" autocomplete="new-password"></label>
-      <button class="btn" id="pGo">Cambia password</button>
-    </div>
-    <p>Dal server: <code>docker/cambia-password.sh</code></p>
-  </div>
 </div>
+
+<dialog id="impo" aria-labelledby="impoT">
+  <button class="btn chiudi" id="impoX" aria-label="Chiudi">✕</button>
+  <h2 id="impoT">Utente admin</h2>
+  <p class="sub" style="margin:0">Impostazioni del gestionale</p>
+
+  <h3>Tema</h3>
+  <div class="seg" role="group" aria-label="Tema">
+    <button class="btn" data-tema="">Automatico</button>
+    <button class="btn" data-tema="light">Chiaro</button>
+    <button class="btn" data-tema="dark">Scuro</button>
+  </div>
+
+  <h3>Cambia password</h3>
+  <p class="sub" style="margin:0">Vale per questa pagina e per l'archivio delle versioni precedenti.
+     L'ultima versione resta scaricabile da tutti.</p>
+  <label>Password attuale<input type="password" id="pOld" autocomplete="current-password"></label>
+  <label>Nuova (minimo 10 caratteri)<input type="password" id="pNew" autocomplete="new-password"></label>
+  <label>Ripeti la nuova<input type="password" id="pNew2" autocomplete="new-password"></label>
+  <button class="btn ok" id="pGo">Cambia password</button>
+  <p id="pMsg" role="status"></p>
+  <p class="sub" style="margin:8px 0 0">Dal server: <code>docker/cambia-password.sh</code></p>
+</dialog>
 
 <script>
   (function () {
@@ -250,24 +284,52 @@
         .then(function (ok) { if (ok) { $('fVer').value = ''; $('fNote').value = ''; } });
     };
 
+    function pMsg(t, ok) { var m = $('pMsg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; }
     $('pGo').onclick = function () {
       var n = $('pNew').value;
-      if (n.length < 10) { msg('Nuova password troppo corta (minimo 10)', false); return; }
-      if (n !== $('pNew2').value) { msg('Le due password nuove non coincidono', false); return; }
-      post('password', { vecchia: $('pOld').value, nuova: n }).then(function (ok) {
-        $('pOld').value = $('pNew').value = $('pNew2').value = '';
-        if (ok) setTimeout(function () { location.reload(); }, 1500);
-      });
+      if (!$('pOld').value) { pMsg('Scrivi la password attuale', false); return; }
+      if (n.length < 10) { pMsg('Nuova password troppo corta (minimo 10)', false); return; }
+      if (n !== $('pNew2').value) { pMsg('Le due password nuove non coincidono', false); return; }
+      $('pGo').disabled = true;
+      fetch('api/password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Megane': '1' },
+        body: JSON.stringify({ vecchia: $('pOld').value, nuova: n })
+      }).then(function (r) {
+        return r.json().catch(function () { return { msg: 'Errore ' + r.status }; })
+          .then(function (j) {
+            pMsg(j.msg, r.ok);
+            $('pOld').value = $('pNew').value = $('pNew2').value = '';
+            if (r.ok) setTimeout(function () { location.reload(); }, 1500);
+          });
+      }).catch(function () { pMsg('Server non raggiungibile', false); })
+        .then(function () { $('pGo').disabled = false; });
     };
+
+    // finestra utente
+    var dlg = $('impo');
+    $('utente').onclick = function () { pMsg('', true); segna(); dlg.showModal(); };
+    $('impoX').onclick = function () { dlg.close(); };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
 
     carica();
 
-    var bt = $('tema'), root = document.documentElement;
-    try { var st = localStorage.getItem('tema'); if (st) root.setAttribute('data-theme', st); } catch (e) {}
-    bt.addEventListener('click', function () {
-      var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-      root.setAttribute('data-theme', next);
-      try { localStorage.setItem('tema', next); } catch (e) {}
+    var root = document.documentElement;
+    function tema(t) {
+      if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+    }
+    function segna() {
+      var cur = root.getAttribute('data-theme') || '';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-tema]'), function (b) {
+        b.setAttribute('aria-pressed', String(b.getAttribute('data-tema') === cur));
+      });
+    }
+    try { tema(localStorage.getItem('tema') || ''); } catch (e) {}
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tema]'), function (b) {
+      b.onclick = function () {
+        var t = b.getAttribute('data-tema');
+        tema(t); segna();
+        try { if (t) localStorage.setItem('tema', t); else localStorage.removeItem('tema'); } catch (e) {}
+      };
     });
   })();
 </script>
