@@ -79,6 +79,7 @@ class StatoVeicolo private constructor(
     /** PID che l'auto dichiara di supportare; null finche non e stata fatta la scansione. */
     @Volatile var supportati: Set<String>? = null; private set
     private var tentativiScan = 0
+    private val grezziLoggati = mutableSetOf<String>()
     private val campVel = ArrayDeque<Pair<Long, Double>>()
 
     /** false se l'auto NON espone questo dato (cosi non si mostrano riquadri sempre vuoti). */
@@ -151,9 +152,11 @@ class StatoVeicolo private constructor(
         }
         daLeggere.forEach { def ->
             if (def.pid == "0C") return@forEach
-            adattatore.readPid(def.mode, def.pid)
-                ?.let { PidDecoder.decodifica(def, it) }
-                ?.let { valori[def.pid] = it }
+            val v = adattatore.readPid(def.mode, def.pid)?.let { PidDecoder.decodifica(def, it) }
+            if (v != null) valori[def.pid] = v
+            // risposta grezza in diagnosi, una volta per accensione: temperature sospette o dato non letto
+            if ((v == null || def.pid in GREZZI_DA_LOGGARE) && grezziLoggati.add(def.pid))
+                registra?.invoke("PID ${def.pid} grezzo: '${adattatore.ultimaRisposta.take(60).replace("\r", " ").replace("\n", " ")}' -> ${v ?: "nessun valore"}")
         }
         val map = valori["0B"]; val baro = valori["33"]
         if (map != null && baro != null) valori[DERIVATO_BOOST] = PidDecoder.boostBar(map, baro)
@@ -230,7 +233,7 @@ class StatoVeicolo private constructor(
 
     private fun spento() {
         motoreAcceso = false; quadroAcceso = false; mancate = 0; ultimiDtc = 0
-        supportati = null; tentativiScan = 0; campVel.clear()
+        supportati = null; tentativiScan = 0; campVel.clear(); grezziLoggati.clear()
         if (serbUltimo != 0L) salvaSerbatoio()
         serbUltimo = 0L
         graveMotivo = null; tensioneFuoriDal = 0L
@@ -239,6 +242,7 @@ class StatoVeicolo private constructor(
 
     companion object {
         const val DERIVATO_BOOST = "BOOST"
+        private val GREZZI_DA_LOGGARE = setOf("46", "68")
         /** Dati della scheda GT, nell'ordine in cui compaiono. */
         val GT_PIDS = listOf("BOOST", "BENZINA", "49", "11", "DECEL", "10", "0C", "04", "0E", "78", "44", "42", "0D", "05", "68")
         val GT_CALCOLATI = listOf("CONS")

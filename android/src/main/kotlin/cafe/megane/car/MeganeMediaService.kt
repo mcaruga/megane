@@ -41,7 +41,7 @@ class MeganeMediaService : MediaBrowserService() {
         val n = st.disposizione.dimensione(sez)
         if (n <= 1) return defs.map { def ->
             val v = st.valore(def.pid)
-            Tessera(def.pid, def.traduzione, sottotitolo(st, def.pid, v, def.unita),
+            Tessera(def.pid, GaugeProvider.nomeBreve(def.pid, def.traduzione), sottotitolo(st, def.pid, v, def.unita),
                 GaugeProvider.uriParametro(def.pid, v, st.picco(def.pid), st.massimo(def.pid)))
         }
         return defs.chunked(n).mapIndexed { i, gruppo ->

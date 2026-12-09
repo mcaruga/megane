@@ -73,7 +73,12 @@ object PidDecoder {
         val c = if (raw.size > 2) raw[2].toDouble() else 0.0
         return when (def.formula) {
             // PID a piu byte: il primo puo essere una maschera dei sensori presenti
-            "B-40" -> b - 40
+            // PID 68: A = maschera (bit0 sensore 1 in B, bit1 sensore 2 in C)
+            "B-40" -> when {
+                raw[0] and 1 == 1 -> b - 40
+                raw[0] and 2 == 2 && raw.size > 2 -> c - 40
+                else -> b - 40
+            }
             "((B*256+C)/10)-40" -> ((b * 256 + c) / 10) - 40
             "(A*256+B)*2/65536" -> (a * 256 + b) * 2 / 65536
             "A" -> a

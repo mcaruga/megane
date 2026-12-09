@@ -57,6 +57,12 @@ class FormuleMeganeTest {
     }
 
     @Test
+    fun ariaAspirataPid68SoloSensore2() {
+        // A = 0x02: c'e solo il sensore 2, in C
+        assertEquals(25.0, v("68", 0x02, 0x00, 0x41))
+    }
+
+    @Test
     fun gasDiScaricoPid78() {
         // maschera 0x01, poi 0x0B 0xB8 = 3000/10 - 40 = 260 C
         assertEquals(260.0, v("78", 0x01, 0x0B, 0xB8))

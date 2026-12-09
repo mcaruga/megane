@@ -315,6 +315,16 @@ class GaugeProvider : ContentProvider() {
             else -> traduzione.take(7).uppercase()
         }
 
+        /** Titolo sotto il riquadro grande: corto, per non essere tagliato. */
+        fun nomeBreve(pid: String, traduzione: String) = when (pid) {
+            "0C" -> "Giri"; "0D" -> "Velocita"; "BOOST" -> "Turbo"; "BENZINA" -> "Benzina"; "04" -> "Carico"
+            "42" -> "Batteria"; "05" -> "Acqua"; "68", "0F" -> "Aria motore"; "5C" -> "Olio"; "49" -> "Pedale"
+            "11" -> "Farfalla"; "10" -> "Aria (MAF)"; "DECEL" -> "Frenata"; "0E" -> "Anticipo"; "78" -> "Scarico"
+            "3C" -> "Catalizzat."; "44" -> "Lambda"; "46" -> "Esterna"; "CONS" -> "Consumo"; "0B" -> "Pressione"
+            "33" -> "Barometro"; "06" -> "Trim breve"; "07" -> "Trim lungo"; "2F" -> "Serbatoio"
+            else -> traduzione.take(11)
+        }
+
         class Voce(val pid: String, val valore: Double?, val picco: Double?, val massimo: Double?)
 
         /** Indirizzo di un riquadro con piu indicatori. */
