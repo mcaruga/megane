@@ -169,6 +169,28 @@ class TelefonoActivity : ComponentActivity() {
                     this@TelefonoActivity, StoricoTensioneActivity::class.java))
             }
         }
+        // salute motore dallo storico dei viaggi: tocca per vedere e condividere il rapporto
+        val saluteBtn = Button(this).apply {
+            isAllCaps = false
+            text = "Salute motore (storico viaggi): " + (StatoApp.stato(this@TelefonoActivity)?.salute?.giudizio ?: "-")
+            setOnClickListener {
+                val st = StatoApp.stato(this@TelefonoActivity) ?: return@setOnClickListener
+                val rapporto = cafe.megane.core.SaluteMotore.testo(st.salute)
+                android.app.AlertDialog.Builder(this@TelefonoActivity)
+                    .setTitle("Salute motore")
+                    .setMessage(rapporto)
+                    .setPositiveButton("Condividi") { _, _ ->
+                        startActivity(android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "Salute motore Megane")
+                                putExtra(android.content.Intent.EXTRA_TEXT, rapporto)
+                            }, "Condividi rapporto"))
+                    }
+                    .setNegativeButton("Chiudi", null)
+                    .show()
+            }
+        }
         val colonna = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(statoConn)
@@ -182,6 +204,7 @@ class TelefonoActivity : ComponentActivity() {
             addView(riprova)
             addView(ferma)
             addView(posizione)
+            addView(saluteBtn)
             addView(registra)
             addView(canCondividi)
             addView(indicatori)

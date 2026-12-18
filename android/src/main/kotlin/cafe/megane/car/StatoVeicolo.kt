@@ -18,7 +18,29 @@ import java.util.concurrent.ConcurrentHashMap
 class StatoVeicolo private constructor(
     val catalogo: Catalogo,
     private val prefs: android.content.SharedPreferences,
+    /** Dove salvare lo storico dei viaggi (salute motore); null nei test. */
+    private val cartella: java.io.File? = null,
 ) {
+    // --- salute motore: riassunto di ogni viaggio + confronto con lo storico ---
+    private val fileViaggi get() = cartella?.let { java.io.File(it, "viaggi.json") }
+    private val storico: MutableList<cafe.megane.core.Viaggio> =
+        fileViaggi?.takeIf { it.exists() }?.let { f ->
+            runCatching { cafe.megane.core.StoricoViaggiJson.decodifica(f.readText()) }.getOrNull()
+        }.orEmpty().toMutableList()
+    @Volatile var salute: cafe.megane.core.RapportoSalute = cafe.megane.core.SaluteMotore.valuta(storico); private set
+    private var raccolta: cafe.megane.core.RaccoltaViaggio? = null
+    private var turnoSalute = 0
+
+    private fun chiudiViaggio() {
+        val r = raccolta ?: return
+        raccolta = null
+        val v = r.chiudi(System.currentTimeMillis(), dtc.size) ?: return
+        storico += v
+        while (storico.size > cafe.megane.core.StoricoViaggiJson.MASSIMO) storico.removeAt(0)
+        runCatching { fileViaggi?.writeText(cafe.megane.core.StoricoViaggiJson.codifica(storico)) }
+        salute = cafe.megane.core.SaluteMotore.valuta(storico)
+        registra?.invoke("Viaggio salvato (${v.durataS / 60} min, ${v.metriche.size} misure). Salute: ${salute.giudizio}")
+    }
     @Volatile var motoreAcceso: Boolean = false; private set
     /** La centralina risponde: quadro acceso, anche a motore fermo (Start&Stop). */
     @Volatile var quadroAcceso: Boolean = false; private set
@@ -141,8 +163,9 @@ class StatoVeicolo private constructor(
             catalogo.pids.filter { it.pid == "0B" || it.pid == "33" }
                 .forEach { if (daLeggere.none { d -> d.pid == it.pid }) daLeggere += it }
         }
-        // l'allarme di guasto grave guarda acqua e tensione batteria anche se nascoste
-        catalogo.pids.filter { it.pid == "05" || it.pid == "42" }
+        // l'allarme di guasto grave guarda acqua e tensione batteria anche se nascoste;
+        // la velocita serve alla salute motore (minimo da fermo, marcia)
+        catalogo.pids.filter { it.pid == "05" || it.pid == "42" || it.pid == "0D" }
             .forEach { if (daLeggere.none { d -> d.pid == it.pid }) daLeggere += it }
         // la stima benzina vive di flusso carburante: 5E se l'auto lo da, altrimenti aria aspirata (MAF)
         if (scelti.any { it.pid == "BENZINA" }) {
@@ -150,16 +173,26 @@ class StatoVeicolo private constructor(
             catalogo.pids.filter { it.pid == "10" || (it.pid == "5E" && sup != null && "5E" in sup) }
                 .forEach { if (daLeggere.none { d -> d.pid == it.pid }) daLeggere += it }
         }
+        // salute motore: un dato in piu a giro, a turno (correzioni benzina, anticipo, aria, carico)
+        SALUTE_PIDS.mapNotNull { p -> catalogo.pids.firstOrNull { it.pid == p } }
+            .filter { d -> disponibile(d) && daLeggere.none { it.pid == d.pid } }
+            .takeIf { it.isNotEmpty() }
+            ?.let { lista -> daLeggere += lista[turnoSalute++ % lista.size] }
+        val freschi = HashMap<String, Double>()
+        freschi["0C"] = giri.toDouble()
         daLeggere.forEach { def ->
             if (def.pid == "0C") return@forEach
             val v = adattatore.readPid(def.mode, def.pid)?.let { PidDecoder.decodifica(def, it) }
-            if (v != null) valori[def.pid] = v
+            if (v != null) { valori[def.pid] = v; freschi[def.pid] = v }
             // risposta grezza in diagnosi, una volta per accensione: temperature sospette o dato non letto
             if ((v == null || def.pid in GREZZI_DA_LOGGARE) && grezziLoggati.add(def.pid))
                 registra?.invoke("PID ${def.pid} grezzo: '${adattatore.ultimaRisposta.take(60).replace("\r", " ").replace("\n", " ")}' -> ${v ?: "nessun valore"}")
         }
         val map = valori["0B"]; val baro = valori["33"]
         if (map != null && baro != null) valori[DERIVATO_BOOST] = PidDecoder.boostBar(map, baro)
+        if ("0B" in freschi && map != null && baro != null) freschi[DERIVATO_BOOST] = PidDecoder.boostBar(map, baro)
+        (raccolta ?: cafe.megane.core.RaccoltaViaggio(System.currentTimeMillis()).also { raccolta = it })
+            .campione(System.currentTimeMillis(), freschi)
 
         valutaGuastoGrave()
 
@@ -232,6 +265,7 @@ class StatoVeicolo private constructor(
     fun inAttesa() = mancate in 1..2
 
     private fun spento() {
+        chiudiViaggio()
         motoreAcceso = false; quadroAcceso = false; mancate = 0; ultimiDtc = 0
         supportati = null; tentativiScan = 0; campVel.clear(); grezziLoggati.clear()
         if (serbUltimo != 0L) salvaSerbatoio()
@@ -243,6 +277,8 @@ class StatoVeicolo private constructor(
     companion object {
         const val DERIVATO_BOOST = "BOOST"
         private val GREZZI_DA_LOGGARE = setOf("46", "68")
+        /** Letti a turno per la salute motore, anche se non mostrati. */
+        private val SALUTE_PIDS = listOf("07", "06", "0E", "04", "10")
         /** Dati della scheda GT, nell'ordine in cui compaiono. */
         val GT_PIDS = listOf("BOOST", "BENZINA", "49", "11", "DECEL", "10", "0C", "04", "0E", "78", "44", "42", "0D", "05", "68")
         val GT_CALCOLATI = listOf("CONS")
@@ -268,6 +304,7 @@ class StatoVeicolo private constructor(
             return StatoVeicolo(
                 PidDecoder.carica(testo),
                 ctx.getSharedPreferences("megane", Context.MODE_PRIVATE),
+                ctx.filesDir,
             )
         }
     }

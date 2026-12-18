@@ -69,6 +69,7 @@ class MeganeMediaService : MediaBrowserService() {
                     notifyChildrenChanged(PISTA_MOD)
                     notifyChildrenChanged(MANUT)
                     notifyChildrenChanged(CODICI)
+                    notifyChildrenChanged(SALUTE)
                     notifyChildrenChanged(ECU)
                     notifyChildrenChanged(PIDSUP)
                     notifyChildrenChanged(CANRIS)
@@ -191,6 +192,10 @@ class MeganeMediaService : MediaBrowserService() {
                 out += voce("m_benz_meno", "Benzina: togli 5 L", "Per correggere la stima")
                 out += voce("m_benz_piu", "Benzina: aggiungi 5 L", "Per correggere la stima. Litri esatti: app Megane sul telefono")
                 out += voce("m_picchi", "Azzera i picchi (lancette rosse)", "Giri, velocita, turbo, carico, frenata")
+                st?.salute?.let { r ->
+                    out += cartella(SALUTE, "Salute motore: " + r.giudizio.substringBefore(':') +
+                        (r.punteggio?.let { " ($it/100)" } ?: ""), griglia = false)
+                }
                 out += cartella(CODICI, "Codici guasto del motore", griglia = false)
                 out += cartella(ECU, "Altre centraline (identificazione e guasti)", griglia = false)
                 out += voce(M_ECU, "Leggi le altre centraline ora",
@@ -254,6 +259,21 @@ class MeganeMediaService : MediaBrowserService() {
                 out += voce("p_migl", "Miglior giro", t(s.migliore?.tempoMs))
                 out += voce("p_n", "Giri completati", "${s.giri.size}")
                 out += voce(P_AZZERA, "Azzera sessione", "Cancella giri e disegno del circuito")
+            }
+            // salute dallo storico: prima i valori che deviano, poi quelli normali
+            SALUTE -> {
+                val r = st?.salute
+                if (r == null) out += voce("s_no", "App non pronta", "")
+                else {
+                    out += voce("s_giud", r.giudizio + (r.punteggio?.let { " ($it/100)" } ?: ""),
+                        "${r.viaggi} viaggi registrati. Si aggiorna a fine viaggio")
+                    r.esiti.forEach { e ->
+                        val norm = e.normale?.let { "  normale " + cafe.megane.core.SaluteMotore.formatta(it, e.metrica) } ?: ""
+                        out += voce("s_${e.metrica.id}",
+                            "${e.stato.icona} ${e.metrica.nome}: ${cafe.megane.core.SaluteMotore.formatta(e.recente, e.metrica)}$norm",
+                            e.spiegazione)
+                    }
+                }
             }
             CODICI -> {
                 val codici = st?.dtc.orEmpty()
@@ -359,6 +379,7 @@ class MeganeMediaService : MediaBrowserService() {
         private const val RADICE = "radice"
         private const val CRUSCOTTO = "cruscotto"
         private const val CODICI = "codici"
+        private const val SALUTE = "salute"
         private const val GT = "gt"
         private const val PISTA_MOD = "pistamod"
         private const val ECU = "ecu"
