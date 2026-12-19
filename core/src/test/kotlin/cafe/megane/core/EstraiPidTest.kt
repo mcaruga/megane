@@ -24,4 +24,13 @@ class EstraiPidTest {
     @Test fun nonConnesso() = assertNull(estraiPid("UNABLE TO CONNECT", "01", "0C"))
     @Test fun vuota() = assertNull(estraiPid("", "01", "0C"))
     @Test fun altroPid() = assertNull(estraiPid("41055A", "01", "0C"))
+
+    @Test
+    fun rispostaSuPiuFrameIsoTp() {
+        // risposte vere della Megane (diagnosi 17/12): aria motore e gas di scarico
+        assertContentEquals(intArrayOf(0x03, 0x37, 0x41, 0x00, 0x00, 0x00, 0x00),
+            estraiPid("009\r0:416803374100\r1:00000000000000", "01", "68"))
+        assertContentEquals(intArrayOf(0x01, 0x11, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+            estraiPid("00B\r0:417801112700\r1:00000000000000", "01", "78"))
+    }
 }

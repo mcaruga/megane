@@ -169,6 +169,21 @@ fun estraiPid(raw: String, mode: String, pid: String): IntArray? {
     val errori = listOf("NO DATA", "ERROR", "UNABLE", "STOPPED", "?")
     if (raw.isBlank() || errori.any { raw.contains(it) }) return null
     val atteso = "%02X".format(mode.toInt(16) + 0x40) + pid.uppercase()
+    // risposta su piu frame CAN (ISO-TP), es. PID 68 e 78 della Megane:
+    //   "009" (byte totali) poi "0:416803374100" "1:00000000000000"
+    // si tolgono gli indici "N:" e si uniscono i pezzi in ordine
+    val frame = raw.lines().map { it.trim().uppercase() }
+        .mapNotNull { Regex("^([0-9A-F]):\\s*([0-9A-F ]+)$").find(it) }
+    if (frame.isNotEmpty()) {
+        val totale = raw.lines().map { it.trim() }
+            .firstOrNull { Regex("^[0-9A-Fa-f]{3}$").matches(it) }?.toInt(16)
+        var hex = frame.joinToString("") { it.groupValues[2].replace(" ", "") }
+        if (totale != null && hex.length > totale * 2) hex = hex.take(totale * 2)
+        if (hex.startsWith(atteso)) {
+            val dati = hex.substring(atteso.length).chunked(2).filter { it.length == 2 }.map { it.toInt(16) }
+            if (dati.isNotEmpty()) return dati.toIntArray()
+        }
+    }
     for (riga in raw.lines()) {
         val hex = riga.filter { it.isLetterOrDigit() }.uppercase()
         if (hex.any { it !in "0123456789ABCDEF" }) continue
