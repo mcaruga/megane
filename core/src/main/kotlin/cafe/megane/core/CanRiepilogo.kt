@@ -59,7 +59,8 @@ class CanRiepilogo {
         val secondi = ((fine - inizio) / 1000.0).coerceAtLeast(0.001)
         appendLine("Registrazione CAN passiva: ${voci.size} ID, ${voci.values.sumOf { it.n }} frame in ${"%.0f".format(secondi)} s")
         if (voci.isEmpty()) {
-            appendLine("Nessun frame: il bus della presa OBD non trasmette messaggi propri (probabile gateway)")
+            appendLine("Nessun frame ricevuto. Di solito: quadro spento, vLinker non collegato o usato da un'altra app.")
+            appendLine("Riprova a quadro acceso, quando l'app dice \"Collegato\". Dettagli in diagnosi: riga \"CAN: monitor chiuso\".")
             return@buildString
         }
         appendLine("ID  n  Hz  dati-diversi  byte-variabili(valori)  ultimo  esempi")

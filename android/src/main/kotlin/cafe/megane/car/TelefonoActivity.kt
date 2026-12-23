@@ -427,6 +427,14 @@ class TelefonoActivity : ComponentActivity() {
     private fun registraCan() {
         if (registrando || RegistrazioneCan.inCorso) return
         val st = StatoApp.stato(this) ?: return
+        // senza vLinker collegato e quadro acceso non arriva nulla: meglio dirlo subito
+        if (!st.quadroAcceso) {
+            android.widget.Toast.makeText(this,
+                "Prima accendi il quadro (o il motore) e aspetta \"Collegato\" in alto, poi registra",
+                android.widget.Toast.LENGTH_LONG).show()
+            PollingService.avvia(this, riprova = true)
+            return
+        }
         registrando = true
         st.riepilogo.azzera()
         st.modalita = StatoVeicolo.Modalita.CAN_MONITOR
