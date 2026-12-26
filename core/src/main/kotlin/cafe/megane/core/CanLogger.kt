@@ -58,6 +58,9 @@ class ElmMonitor(
         // ATMA = Monitor All. Mette l'ELM in sola ricezione: NON invia nulla sul bus.
         invia("ATH1")   // header on: servono gli ID
         invia("ATS0")
+        // formato grezzo: con CAF1 l'ELM legge il primo byte come lunghezza ISO-TP,
+        // taglia i frame e scrive "<DATA ERROR". Con CAF0 arrivano tutti gli 8 byte veri
+        invia("ATCAF0")
         output.write("ATMA\r".toByteArray()); output.flush()
         attivo = true
 
@@ -94,13 +97,17 @@ class ElmMonitor(
         runCatching { output.write("\r".toByteArray()); output.flush() }
     }
 
+    // solo righe ben formate: ID 11 bit + 0..8 byte. Scarta "<DATA ERROR", "BUFFER FULL" e pezzi di riga
     private fun parse(riga: String): CanFrame? {
-        val pulita = riga.filter { it.isLetterOrDigit() }
-        if (pulita.length < 3) return null
-        val id = pulita.take(3).toIntOrNull(16) ?: return null
-        val dati = pulita.drop(3).chunked(2).mapNotNull { it.toIntOrNull(16) }
+        val t = riga.uppercase().replace(" ", "")
+        if (!FRAME.matches(t)) return null
+        val id = t.take(3).toInt(16)
+        if (id > 0x7FF) return null
+        val dati = t.drop(3).chunked(2).map { it.toInt(16) }
         return CanFrame(System.currentTimeMillis(), id, dati.toIntArray())
     }
+
+    private companion object { val FRAME = Regex("^[0-9A-F]{3}([0-9A-F]{2}){0,8}$") }
 
     private fun invia(at: String) {
         output.write("$at\r".toByteArray()); output.flush()

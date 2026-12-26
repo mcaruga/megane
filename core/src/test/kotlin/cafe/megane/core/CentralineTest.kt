@@ -3,6 +3,7 @@ package cafe.megane.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CentralineTest {
@@ -92,5 +93,21 @@ class CentralineTest {
         val c = ScansioneJson.da(ScansioneJson.a(s))
         assertEquals("UCH", c!!.centraline[0].ident["F197"])
         assertEquals("B1234", c.centraline[0].dtc!![0].codice)
+    }
+
+    @Test
+    fun trafficoNormaleNonERisposta() {
+        // scansione reale: frame di bordo (15C, 19D...) scambiati per 223 centraline
+        assertNull(rispostaUds("15C 1F 3D 33 D2 C8 00 3A 00", 0x700))
+        assertNull(rispostaUds("19D 38 2E E3", 0x706))
+        assertNull(rispostaUds("NO DATA", 0x7E0))
+    }
+
+    @Test
+    fun rispostaUdsVera() {
+        assertEquals(0x7E8, rispostaUds("7E8 10 14 62 F1 90 56 46 31", 0x7E0))   // primo di piu frame
+        assertEquals(0x763, rispostaUds("763 03 7F 22 31", 0x743))               // rifiuto: c'e
+        assertEquals(0x765, rispostaUds("15C 1F 3D\r765 10 14 62 F1 90 56 46 31", 0x745))
+        assertNull(rispostaUds("745 03 22 F1 90", 0x745))                        // eco della richiesta
     }
 }

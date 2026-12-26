@@ -183,7 +183,9 @@ class PollingService : LifecycleService() {
                 // appena l'utente lascia il monitor, interrompi l'ascolto
                 if (stato.modalita != StatoVeicolo.Modalita.CAN_MONITOR) monitor.stop()
             }
-        }.onFailure { elm = null; trasporto.chiudi() }
+        }
+        // dopo ATMA/ATCAF0 l'adattatore non e piu pronto per i PID: si riparte da ATZ
+        elm = null; trasporto.chiudi()
         // perche e finito l'ascolto: serve a capire se il bus e davvero muto o se il monitor non funziona
         val ora = System.currentTimeMillis()
         if (ora - ultimoLogCan > 15_000) {

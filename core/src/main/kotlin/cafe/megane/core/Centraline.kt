@@ -160,7 +160,8 @@ class LetturaCentraline(
 
     fun scansiona(): List<Centralina> {
         // configura: niente echo, intestazioni visibili, accetta risposte da qualsiasi ID
-        listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATAT0", "ATST28", "ATCM000", "ATCF000").forEach {
+        // filtro 7xx: passa solo la diagnostica, non il traffico normale del bus (tutto sotto 0x700)
+        listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATAT0", "ATST28", "ATCF700", "ATCM700").forEach {
             elm.comandoLettura(it, 600)
         }
         val trovate = ArrayList<Pair<Int, Int>>()
@@ -170,7 +171,7 @@ class LetturaCentraline(
             elm.comandoLettura("ATSH%03X".format(id), 400)
             elm.comandoLettura("ATFCSH%03X".format(id), 400)
             val raw = elm.comandoLettura("22F190", 900)
-            val risposta = rispostaId(raw) ?: continue
+            val risposta = rispostaId(raw, id) ?: continue
             if (risposta != id) trovate += id to risposta
         }
         val out = ArrayList<Centralina>()
@@ -184,13 +185,8 @@ class LetturaCentraline(
         return out
     }
 
-    /** ID da cui e arrivata una risposta valida (prime tre cifre con intestazioni attive); null se niente. */
-    private fun rispostaId(raw: String): Int? {
-        val riga = raw.lines().map { it.trim().uppercase() }.firstOrNull { it.isNotEmpty() } ?: return null
-        if (listOf("NO DATA", "ERROR", "UNABLE", "STOPPED", "BUFFER", "?", "SEARCHING").any { riga.contains(it) }) return null
-        if (riga.length < 5 || riga.any { it !in "0123456789ABCDEF" }) return null
-        return riga.take(3).toIntOrNull(16)
-    }
+    // ID di una risposta UDS vera a 22F190: vedi [rispostaUds]
+    private fun rispostaId(raw: String, richiesta: Int): Int? = rispostaUds(raw, richiesta)
 
     private fun leggi(req: Int, resp: Int): Centralina {
         listOf("ATSH%03X".format(req), "ATFCSH%03X".format(req), "ATCRA%03X".format(resp), "ATH0")
@@ -217,8 +213,33 @@ class LetturaCentraline(
         }
         // dopo la lettura riporta il filtro a tutto
         elm.comandoLettura("ATH1", 300)
-        elm.comandoLettura("ATCM000", 300)
-        elm.comandoLettura("ATCF000", 300)
+        elm.comandoLettura("ATCF700", 300)
+        elm.comandoLettura("ATCM700", 300)
         return Centralina(req, resp, ident, dtc, nota)
     }
+}
+
+/**
+ * ID della centralina che ha risposto davvero a `22 F1 90`, null se nessuna.
+ * Righe con intestazioni (ATH1, ATS0): ID a 3 cifre, poi PCI ISO-TP e dati.
+ * Vale solo una risposta positiva (62 F1 90) o un rifiuto (7F 22): il traffico
+ * normale del bus NON e una risposta, anche se arriva subito dopo la richiesta.
+ */
+fun rispostaUds(raw: String, richiesta: Int): Int? {
+    for (r in raw.lines()) {
+        val t = r.trim().uppercase().replace(" ", "")
+        if (!Regex("^[0-9A-F]{3}([0-9A-F]{2}){2,8}$").matches(t)) continue
+        val id = t.take(3).toInt(16)
+        if (id !in 0x700..0x7FF || id == richiesta || id == 0x7DF) continue
+        val b = t.drop(3).chunked(2).map { it.toInt(16) }
+        val dati = when (b[0] shr 4) {
+            0 -> if (b[0] in 1..7 && b.size > b[0]) b.subList(1, 1 + b[0]) else continue   // frame singolo
+            1 -> b.drop(2)                                                                // primo di piu frame
+            else -> continue
+        }
+        val positiva = dati.size >= 3 && dati[0] == 0x62 && dati[1] == 0xF1 && dati[2] == 0x90
+        val rifiuto = dati.size >= 3 && dati[0] == 0x7F && dati[1] == 0x22
+        if (positiva || rifiuto) return id
+    }
+    return null
 }
